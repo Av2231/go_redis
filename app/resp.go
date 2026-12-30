@@ -110,3 +110,14 @@ func encodeStreamEntries(entries []streamEntry) string {
 	}
 	return b.String()
 }
+
+func encodeStreamResults(results []streamResult) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "*%d\r\n", len(results))
+	for _, r := range results {
+		b.WriteString("*2\r\n")
+		b.WriteString(encodeBulkString(r.key))
+		b.WriteString(encodeStreamEntries(r.entries))
+	}
+	return b.String()
+}

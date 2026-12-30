@@ -231,6 +231,34 @@ func handleCommand(ctx context.Context, args []string, db *store) string {
 			return encodeStoreError(err)
 		}
 		return encodeStreamEntries(entries)
+	case "XREAD":
+		if len(args) < 4 {
+			return encodeError("wrong number of arguments for 'xread' command")
+		}
+		if !strings.EqualFold(args[1], "STREAMS") {
+			return encodeError("syntax error")
+		}
+		streams := args[2:]
+		if len(streams)%2 != 0 {
+			return encodeError("Unbalanced 'xread' list of streams: for each stream key an ID or '$' must be specified.")
+		}
+		keys, ids := streams[:len(streams)/2], streams[len(streams)/2:]
+		after := make([]streamID, len(ids))
+		for i, s := range ids {
+			id, err := parseStreamID(s, 0)
+			if err != nil {
+				return encodeStoreError(err)
+			}
+			after[i] = id
+		}
+		results, err := db.xread(keys, after)
+		if err != nil {
+			return encodeStoreError(err)
+		}
+		if len(results) == 0 {
+			return nullArray
+		}
+		return encodeStreamResults(results)
 	default:
 		return encodeError(fmt.Sprintf("unknown command %q", args[0]))
 	}

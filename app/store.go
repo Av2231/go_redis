@@ -283,6 +283,29 @@ func (s *store) xrange(key string, start, end streamID) ([]streamEntry, error) {
 	return slices.Clone(e.stream[from:to]), nil
 }
 
+func (s *store) xread(keys []string, after []streamID) ([]streamResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var results []streamResult
+	for i, key := range keys {
+		e, ok := s.lookup(key)
+		if !ok {
+			continue
+		}
+		if e.kind != kindStream {
+			return nil, errWrongType
+		}
+		from := sort.Search(len(e.stream), func(j int) bool {
+			return e.stream[j].id.compare(after[i]) > 0
+		})
+		if from < len(e.stream) {
+			results = append(results, streamResult{key: key, entries: slices.Clone(e.stream[from:])})
+		}
+	}
+	return results, nil
+}
+
 func (s *store) lookup(key string) (entry, bool) {
 	e, ok := s.data[key]
 	if !ok {

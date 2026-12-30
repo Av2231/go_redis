@@ -26,6 +26,11 @@ type streamEntry struct {
 	fields []string
 }
 
+type streamResult struct {
+	key     string
+	entries []streamEntry
+}
+
 type streamIDSpec struct {
 	id      streamID
 	autoMs  bool
