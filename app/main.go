@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 )
 
 func main() {
@@ -64,10 +67,11 @@ func handleCommand(args []string, db *store) string {
 		if len(args) < 3 {
 			return encodeError("wrong number of arguments for 'set' command")
 		}
-		if len(args) > 3 {
-			return encodeError("syntax error")
+		ttl, err := parseSetOptions(args[3:])
+		if err != nil {
+			return encodeError(err.Error())
 		}
-		db.set(args[1], args[2])
+		db.set(args[1], args[2], ttl)
 		return encodeSimpleString("OK")
 	case "GET":
 		if len(args) != 2 {
@@ -81,4 +85,32 @@ func handleCommand(args []string, db *store) string {
 	default:
 		return encodeError(fmt.Sprintf("unknown command %q", args[0]))
 	}
+}
+
+func parseSetOptions(opts []string) (time.Duration, error) {
+	if len(opts) == 0 {
+		return 0, nil
+	}
+	if len(opts) != 2 {
+		return 0, errors.New("syntax error")
+	}
+
+	var unit time.Duration
+	switch strings.ToUpper(opts[0]) {
+	case "EX":
+		unit = time.Second
+	case "PX":
+		unit = time.Millisecond
+	default:
+		return 0, errors.New("syntax error")
+	}
+
+	n, err := strconv.ParseInt(opts[1], 10, 64)
+	if err != nil {
+		return 0, errors.New("value is not an integer or out of range")
+	}
+	if n <= 0 || n > math.MaxInt64/int64(unit) {
+		return 0, errors.New("invalid expire time in 'set' command")
+	}
+	return time.Duration(n) * unit, nil
 }
