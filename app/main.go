@@ -77,11 +77,23 @@ func handleCommand(args []string, db *store) string {
 		if len(args) != 2 {
 			return encodeError("wrong number of arguments for 'get' command")
 		}
-		value, ok := db.get(args[1])
+		value, ok, err := db.get(args[1])
+		if err != nil {
+			return encodeWrongType(err)
+		}
 		if !ok {
 			return nullBulkString
 		}
 		return encodeBulkString(value)
+	case "RPUSH":
+		if len(args) < 3 {
+			return encodeError("wrong number of arguments for 'rpush' command")
+		}
+		n, err := db.rpush(args[1], args[2:]...)
+		if err != nil {
+			return encodeWrongType(err)
+		}
+		return encodeInteger(n)
 	default:
 		return encodeError(fmt.Sprintf("unknown command %q", args[0]))
 	}

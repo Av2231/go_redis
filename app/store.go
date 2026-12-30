@@ -1,13 +1,21 @@
 package main
 
 import (
+	"errors"
 	"sync"
 	"time"
 )
 
+var errWrongType = errors.New("Operation against a key holding the wrong kind of value")
+
 type entry struct {
 	value     string
+	list      []string
 	expiresAt time.Time
+}
+
+func (e entry) isList() bool {
+	return e.list != nil
 }
 
 func (e entry) expired() bool {
@@ -34,17 +42,41 @@ func (s *store) set(key, value string, ttl time.Duration) {
 	s.data[key] = e
 }
 
-func (s *store) get(key string) (string, bool) {
+func (s *store) get(key string) (string, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	e, ok := s.lookup(key)
+	if !ok {
+		return "", false, nil
+	}
+	if e.isList() {
+		return "", false, errWrongType
+	}
+	return e.value, true, nil
+}
+
+func (s *store) rpush(key string, values ...string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	e, ok := s.lookup(key)
+	if ok && !e.isList() {
+		return 0, errWrongType
+	}
+	e.list = append(e.list, values...)
+	s.data[key] = e
+	return len(e.list), nil
+}
+
+func (s *store) lookup(key string) (entry, bool) {
 	e, ok := s.data[key]
 	if !ok {
-		return "", false
+		return entry{}, false
 	}
 	if e.expired() {
 		delete(s.data, key)
-		return "", false
+		return entry{}, false
 	}
-	return e.value, true
+	return e, true
 }

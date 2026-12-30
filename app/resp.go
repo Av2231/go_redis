@@ -77,3 +77,11 @@ func encodeBulkString(s string) string {
 func encodeError(msg string) string {
 	return "-ERR " + msg + "\r\n"
 }
+
+func encodeWrongType(err error) string {
+	return "-WRONGTYPE " + err.Error() + "\r\n"
+}
+
+func encodeInteger(n int) string {
+	return fmt.Sprintf(":%d\r\n", n)
+}
