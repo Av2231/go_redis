@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -22,6 +23,37 @@ type streamID struct {
 type streamEntry struct {
 	id     streamID
 	fields []string
+}
+
+type streamIDSpec struct {
+	id      streamID
+	autoSeq bool
+}
+
+func parseStreamIDSpec(s string) (streamIDSpec, error) {
+	if msPart, ok := strings.CutSuffix(s, "-*"); ok {
+		ms, err := strconv.ParseUint(msPart, 10, 64)
+		if err != nil {
+			return streamIDSpec{}, errInvalidStreamID
+		}
+		return streamIDSpec{id: streamID{ms: ms}, autoSeq: true}, nil
+	}
+	id, err := parseStreamID(s)
+	return streamIDSpec{id: id}, err
+}
+
+func (spec streamIDSpec) next(last streamID) (streamID, error) {
+	id := spec.id
+	if spec.autoSeq && id.ms == last.ms {
+		if last.seq == math.MaxUint64 {
+			return streamID{}, errStreamIDTooSmall
+		}
+		id.seq = last.seq + 1
+	}
+	if id.compare(last) <= 0 {
+		return streamID{}, errStreamIDTooSmall
+	}
+	return id, nil
 }
 
 func parseStreamID(s string) (streamID, error) {

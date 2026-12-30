@@ -205,11 +205,12 @@ func handleCommand(ctx context.Context, args []string, db *store) string {
 		if len(args) < 5 || len(args)%2 == 0 {
 			return encodeError("wrong number of arguments for 'xadd' command")
 		}
-		id, err := parseStreamID(args[2])
+		spec, err := parseStreamIDSpec(args[2])
 		if err != nil {
 			return encodeStoreError(err)
 		}
-		if err := db.xadd(args[1], id, args[3:]); err != nil {
+		id, err := db.xadd(args[1], spec, args[3:])
+		if err != nil {
 			return encodeStoreError(err)
 		}
 		return encodeBulkString(id.String())

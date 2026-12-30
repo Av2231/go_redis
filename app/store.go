@@ -232,9 +232,9 @@ func (s *store) lrange(key string, start, stop int) ([]string, error) {
 	return slices.Clone(e.list[start : stop+1]), nil
 }
 
-func (s *store) xadd(key string, id streamID, fields []string) error {
-	if id == (streamID{}) {
-		return errStreamIDZero
+func (s *store) xadd(key string, spec streamIDSpec, fields []string) (streamID, error) {
+	if spec == (streamIDSpec{}) {
+		return streamID{}, errStreamIDZero
 	}
 
 	s.mu.Lock()
@@ -242,15 +242,20 @@ func (s *store) xadd(key string, id streamID, fields []string) error {
 
 	e, ok := s.lookup(key)
 	if ok && e.kind != kindStream {
-		return errWrongType
+		return streamID{}, errWrongType
 	}
-	if n := len(e.stream); n > 0 && id.compare(e.stream[n-1].id) <= 0 {
-		return errStreamIDTooSmall
+	var last streamID
+	if n := len(e.stream); n > 0 {
+		last = e.stream[n-1].id
+	}
+	id, err := spec.next(last)
+	if err != nil {
+		return streamID{}, err
 	}
 	e.kind = kindStream
 	e.stream = append(e.stream, streamEntry{id: id, fields: fields})
 	s.data[key] = e
-	return nil
+	return id, nil
 }
 
 func (s *store) lookup(key string) (entry, bool) {
