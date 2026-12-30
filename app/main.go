@@ -105,6 +105,11 @@ func handleCommand(ctx context.Context, args []string, db *store) string {
 			return nullBulkString
 		}
 		return encodeBulkString(value)
+	case "TYPE":
+		if len(args) != 2 {
+			return encodeError("wrong number of arguments for 'type' command")
+		}
+		return encodeSimpleString(db.typeOf(args[1]))
 	case "RPUSH":
 		if len(args) < 3 {
 			return encodeError("wrong number of arguments for 'rpush' command")

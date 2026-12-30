@@ -62,6 +62,21 @@ func (s *store) get(key string) (string, bool, error) {
 	return e.value, true, nil
 }
 
+func (s *store) typeOf(key string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	e, ok := s.lookup(key)
+	switch {
+	case !ok:
+		return "none"
+	case e.isList():
+		return "list"
+	default:
+		return "string"
+	}
+}
+
 func (s *store) rpush(key string, values ...string) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
