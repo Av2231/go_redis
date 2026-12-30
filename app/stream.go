@@ -64,6 +64,17 @@ func (spec streamIDSpec) next(last streamID) (streamID, error) {
 	return id, nil
 }
 
+func parseRangeID(s string, defaultSeq uint64) (streamID, error) {
+	switch s {
+	case "-":
+		return streamID{}, nil
+	case "+":
+		return streamID{ms: math.MaxUint64, seq: math.MaxUint64}, nil
+	default:
+		return parseStreamID(s, defaultSeq)
+	}
+}
+
 func parseStreamID(s string, defaultSeq uint64) (streamID, error) {
 	msPart, seqPart, hasSeq := strings.Cut(s, "-")
 	ms, err := strconv.ParseUint(msPart, 10, 64)

@@ -218,11 +218,11 @@ func handleCommand(ctx context.Context, args []string, db *store) string {
 		if len(args) != 4 {
 			return encodeError("wrong number of arguments for 'xrange' command")
 		}
-		start, err := parseStreamID(args[2], 0)
+		start, err := parseRangeID(args[2], 0)
 		if err != nil {
 			return encodeStoreError(err)
 		}
-		end, err := parseStreamID(args[3], math.MaxUint64)
+		end, err := parseRangeID(args[3], math.MaxUint64)
 		if err != nil {
 			return encodeStoreError(err)
 		}
