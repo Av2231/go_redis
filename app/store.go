@@ -85,6 +85,29 @@ func (s *store) lpush(key string, values ...string) (int, error) {
 	return len(e.list), nil
 }
 
+func (s *store) lpop(key string) (string, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	e, ok := s.lookup(key)
+	if !ok {
+		return "", false, nil
+	}
+	if !e.isList() {
+		return "", false, errWrongType
+	}
+
+	value := e.list[0]
+	if len(e.list) == 1 {
+		delete(s.data, key)
+		return value, true, nil
+	}
+	e.list[0] = ""
+	e.list = e.list[1:]
+	s.data[key] = e
+	return value, true, nil
+}
+
 func (s *store) llen(key string) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -103,6 +103,18 @@ func handleCommand(args []string, db *store) string {
 			return encodeWrongType(err)
 		}
 		return encodeInteger(n)
+	case "LPOP":
+		if len(args) != 2 {
+			return encodeError("wrong number of arguments for 'lpop' command")
+		}
+		value, ok, err := db.lpop(args[1])
+		if err != nil {
+			return encodeWrongType(err)
+		}
+		if !ok {
+			return nullBulkString
+		}
+		return encodeBulkString(value)
 	case "LLEN":
 		if len(args) != 2 {
 			return encodeError("wrong number of arguments for 'llen' command")
