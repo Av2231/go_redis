@@ -80,8 +80,11 @@ func encodeError(msg string) string {
 	return "-ERR " + msg + "\r\n"
 }
 
-func encodeWrongType(err error) string {
-	return "-WRONGTYPE " + err.Error() + "\r\n"
+func encodeStoreError(err error) string {
+	if errors.Is(err, errWrongType) {
+		return "-WRONGTYPE " + err.Error() + "\r\n"
+	}
+	return encodeError(err.Error())
 }
 
 func encodeInteger(n int) string {

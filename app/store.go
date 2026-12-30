@@ -19,11 +19,6 @@ const (
 	kindStream kind = "stream"
 )
 
-type streamEntry struct {
-	id     string
-	fields []string
-}
-
 type entry struct {
 	kind      kind
 	value     string
@@ -237,18 +232,25 @@ func (s *store) lrange(key string, start, stop int) ([]string, error) {
 	return slices.Clone(e.list[start : stop+1]), nil
 }
 
-func (s *store) xadd(key, id string, fields []string) (string, error) {
+func (s *store) xadd(key string, id streamID, fields []string) error {
+	if id == (streamID{}) {
+		return errStreamIDZero
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	e, ok := s.lookup(key)
 	if ok && e.kind != kindStream {
-		return "", errWrongType
+		return errWrongType
+	}
+	if n := len(e.stream); n > 0 && id.compare(e.stream[n-1].id) <= 0 {
+		return errStreamIDTooSmall
 	}
 	e.kind = kindStream
 	e.stream = append(e.stream, streamEntry{id: id, fields: fields})
 	s.data[key] = e
-	return id, nil
+	return nil
 }
 
 func (s *store) lookup(key string) (entry, bool) {

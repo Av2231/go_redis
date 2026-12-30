@@ -99,7 +99,7 @@ func handleCommand(ctx context.Context, args []string, db *store) string {
 		}
 		value, ok, err := db.get(args[1])
 		if err != nil {
-			return encodeWrongType(err)
+			return encodeStoreError(err)
 		}
 		if !ok {
 			return nullBulkString
@@ -116,7 +116,7 @@ func handleCommand(ctx context.Context, args []string, db *store) string {
 		}
 		n, err := db.rpush(args[1], args[2:]...)
 		if err != nil {
-			return encodeWrongType(err)
+			return encodeStoreError(err)
 		}
 		return encodeInteger(n)
 	case "LPUSH":
@@ -125,7 +125,7 @@ func handleCommand(ctx context.Context, args []string, db *store) string {
 		}
 		n, err := db.lpush(args[1], args[2:]...)
 		if err != nil {
-			return encodeWrongType(err)
+			return encodeStoreError(err)
 		}
 		return encodeInteger(n)
 	case "LPOP":
@@ -142,7 +142,7 @@ func handleCommand(ctx context.Context, args []string, db *store) string {
 		}
 		items, ok, err := db.lpop(args[1], count)
 		if err != nil {
-			return encodeWrongType(err)
+			return encodeStoreError(err)
 		}
 		if !ok {
 			if hasCount {
@@ -169,7 +169,7 @@ func handleCommand(ctx context.Context, args []string, db *store) string {
 		}
 		value, ok, err := db.blpop(ctx, args[1])
 		if err != nil {
-			return encodeWrongType(err)
+			return encodeStoreError(err)
 		}
 		if !ok {
 			return nullArray
@@ -181,7 +181,7 @@ func handleCommand(ctx context.Context, args []string, db *store) string {
 		}
 		n, err := db.llen(args[1])
 		if err != nil {
-			return encodeWrongType(err)
+			return encodeStoreError(err)
 		}
 		return encodeInteger(n)
 	case "LRANGE":
@@ -198,18 +198,21 @@ func handleCommand(ctx context.Context, args []string, db *store) string {
 		}
 		items, err := db.lrange(args[1], start, stop)
 		if err != nil {
-			return encodeWrongType(err)
+			return encodeStoreError(err)
 		}
 		return encodeArray(items)
 	case "XADD":
 		if len(args) < 5 || len(args)%2 == 0 {
 			return encodeError("wrong number of arguments for 'xadd' command")
 		}
-		id, err := db.xadd(args[1], args[2], args[3:])
+		id, err := parseStreamID(args[2])
 		if err != nil {
-			return encodeWrongType(err)
+			return encodeStoreError(err)
 		}
-		return encodeBulkString(id)
+		if err := db.xadd(args[1], id, args[3:]); err != nil {
+			return encodeStoreError(err)
+		}
+		return encodeBulkString(id.String())
 	default:
 		return encodeError(fmt.Sprintf("unknown command %q", args[0]))
 	}
