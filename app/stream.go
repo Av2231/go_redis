@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var (
@@ -27,10 +28,14 @@ type streamEntry struct {
 
 type streamIDSpec struct {
 	id      streamID
+	autoMs  bool
 	autoSeq bool
 }
 
 func parseStreamIDSpec(s string) (streamIDSpec, error) {
+	if s == "*" {
+		return streamIDSpec{autoMs: true, autoSeq: true}, nil
+	}
 	if msPart, ok := strings.CutSuffix(s, "-*"); ok {
 		ms, err := strconv.ParseUint(msPart, 10, 64)
 		if err != nil {
@@ -44,6 +49,9 @@ func parseStreamIDSpec(s string) (streamIDSpec, error) {
 
 func (spec streamIDSpec) next(last streamID) (streamID, error) {
 	id := spec.id
+	if spec.autoMs {
+		id.ms = max(uint64(time.Now().UnixMilli()), last.ms)
+	}
 	if spec.autoSeq && id.ms == last.ms {
 		if last.seq == math.MaxUint64 {
 			return streamID{}, errStreamIDTooSmall
