@@ -94,6 +94,15 @@ func handleCommand(args []string, db *store) string {
 			return encodeWrongType(err)
 		}
 		return encodeInteger(n)
+	case "LPUSH":
+		if len(args) < 3 {
+			return encodeError("wrong number of arguments for 'lpush' command")
+		}
+		n, err := db.lpush(args[1], args[2:]...)
+		if err != nil {
+			return encodeWrongType(err)
+		}
+		return encodeInteger(n)
 	case "LRANGE":
 		if len(args) != 4 {
 			return encodeError("wrong number of arguments for 'lrange' command")

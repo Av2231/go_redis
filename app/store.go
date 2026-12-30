@@ -70,6 +70,21 @@ func (s *store) rpush(key string, values ...string) (int, error) {
 	return len(e.list), nil
 }
 
+func (s *store) lpush(key string, values ...string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	e, ok := s.lookup(key)
+	if ok && !e.isList() {
+		return 0, errWrongType
+	}
+	items := slices.Clone(values)
+	slices.Reverse(items)
+	e.list = append(items, e.list...)
+	s.data[key] = e
+	return len(e.list), nil
+}
+
 func (s *store) lrange(key string, start, stop int) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
