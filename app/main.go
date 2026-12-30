@@ -109,7 +109,7 @@ func handleCommand(ctx context.Context, args []string, db *store) string {
 		if len(args) != 2 {
 			return encodeError("wrong number of arguments for 'type' command")
 		}
-		return encodeSimpleString(db.typeOf(args[1]))
+		return encodeSimpleString(string(db.typeOf(args[1])))
 	case "RPUSH":
 		if len(args) < 3 {
 			return encodeError("wrong number of arguments for 'rpush' command")
@@ -201,6 +201,15 @@ func handleCommand(ctx context.Context, args []string, db *store) string {
 			return encodeWrongType(err)
 		}
 		return encodeArray(items)
+	case "XADD":
+		if len(args) < 5 || len(args)%2 == 0 {
+			return encodeError("wrong number of arguments for 'xadd' command")
+		}
+		id, err := db.xadd(args[1], args[2], args[3:])
+		if err != nil {
+			return encodeWrongType(err)
+		}
+		return encodeBulkString(id)
 	default:
 		return encodeError(fmt.Sprintf("unknown command %q", args[0]))
 	}

@@ -10,14 +10,26 @@ import (
 
 var errWrongType = errors.New("Operation against a key holding the wrong kind of value")
 
-type entry struct {
-	value     string
-	list      []string
-	expiresAt time.Time
+type kind string
+
+const (
+	kindNone   kind = "none"
+	kindString kind = "string"
+	kindList   kind = "list"
+	kindStream kind = "stream"
+)
+
+type streamEntry struct {
+	id     string
+	fields []string
 }
 
-func (e entry) isList() bool {
-	return e.list != nil
+type entry struct {
+	kind      kind
+	value     string
+	list      []string
+	stream    []streamEntry
+	expiresAt time.Time
 }
 
 func (e entry) expired() bool {
@@ -38,7 +50,7 @@ func newStore() *store {
 }
 
 func (s *store) set(key, value string, ttl time.Duration) {
-	e := entry{value: value}
+	e := entry{kind: kindString, value: value}
 	if ttl > 0 {
 		e.expiresAt = time.Now().Add(ttl)
 	}
@@ -56,25 +68,21 @@ func (s *store) get(key string) (string, bool, error) {
 	if !ok {
 		return "", false, nil
 	}
-	if e.isList() {
+	if e.kind != kindString {
 		return "", false, errWrongType
 	}
 	return e.value, true, nil
 }
 
-func (s *store) typeOf(key string) string {
+func (s *store) typeOf(key string) kind {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	e, ok := s.lookup(key)
-	switch {
-	case !ok:
-		return "none"
-	case e.isList():
-		return "list"
-	default:
-		return "string"
+	if !ok {
+		return kindNone
 	}
+	return e.kind
 }
 
 func (s *store) rpush(key string, values ...string) (int, error) {
@@ -82,9 +90,10 @@ func (s *store) rpush(key string, values ...string) (int, error) {
 	defer s.mu.Unlock()
 
 	e, ok := s.lookup(key)
-	if ok && !e.isList() {
+	if ok && e.kind != kindList {
 		return 0, errWrongType
 	}
+	e.kind = kindList
 	e.list = append(e.list, values...)
 	s.data[key] = e
 	s.serveWaiters(key)
@@ -96,11 +105,12 @@ func (s *store) lpush(key string, values ...string) (int, error) {
 	defer s.mu.Unlock()
 
 	e, ok := s.lookup(key)
-	if ok && !e.isList() {
+	if ok && e.kind != kindList {
 		return 0, errWrongType
 	}
 	items := slices.Clone(values)
 	slices.Reverse(items)
+	e.kind = kindList
 	e.list = append(items, e.list...)
 	s.data[key] = e
 	s.serveWaiters(key)
@@ -115,7 +125,7 @@ func (s *store) lpop(key string, count int) ([]string, bool, error) {
 	if !ok {
 		return nil, false, nil
 	}
-	if !e.isList() {
+	if e.kind != kindList {
 		return nil, false, errWrongType
 	}
 
@@ -127,7 +137,7 @@ func (s *store) blpop(ctx context.Context, key string) (string, bool, error) {
 	e, ok := s.lookup(key)
 	if ok {
 		defer s.mu.Unlock()
-		if !e.isList() {
+		if e.kind != kindList {
 			return "", false, errWrongType
 		}
 		return s.popFront(key, e, 1)[0], true, nil
@@ -195,7 +205,7 @@ func (s *store) llen(key string) (int, error) {
 	defer s.mu.Unlock()
 
 	e, ok := s.lookup(key)
-	if ok && !e.isList() {
+	if ok && e.kind != kindList {
 		return 0, errWrongType
 	}
 	return len(e.list), nil
@@ -209,7 +219,7 @@ func (s *store) lrange(key string, start, stop int) ([]string, error) {
 	if !ok {
 		return nil, nil
 	}
-	if !e.isList() {
+	if e.kind != kindList {
 		return nil, errWrongType
 	}
 
@@ -225,6 +235,20 @@ func (s *store) lrange(key string, start, stop int) ([]string, error) {
 		return nil, nil
 	}
 	return slices.Clone(e.list[start : stop+1]), nil
+}
+
+func (s *store) xadd(key, id string, fields []string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	e, ok := s.lookup(key)
+	if ok && e.kind != kindStream {
+		return "", errWrongType
+	}
+	e.kind = kindStream
+	e.stream = append(e.stream, streamEntry{id: id, fields: fields})
+	s.data[key] = e
+	return id, nil
 }
 
 func (s *store) lookup(key string) (entry, bool) {
