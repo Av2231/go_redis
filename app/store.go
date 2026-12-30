@@ -85,6 +85,17 @@ func (s *store) lpush(key string, values ...string) (int, error) {
 	return len(e.list), nil
 }
 
+func (s *store) llen(key string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	e, ok := s.lookup(key)
+	if ok && !e.isList() {
+		return 0, errWrongType
+	}
+	return len(e.list), nil
+}
+
 func (s *store) lrange(key string, start, stop int) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

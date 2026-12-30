@@ -103,6 +103,15 @@ func handleCommand(args []string, db *store) string {
 			return encodeWrongType(err)
 		}
 		return encodeInteger(n)
+	case "LLEN":
+		if len(args) != 2 {
+			return encodeError("wrong number of arguments for 'llen' command")
+		}
+		n, err := db.llen(args[1])
+		if err != nil {
+			return encodeWrongType(err)
+		}
+		return encodeInteger(n)
 	case "LRANGE":
 		if len(args) != 4 {
 			return encodeError("wrong number of arguments for 'lrange' command")
