@@ -104,17 +104,31 @@ func handleCommand(args []string, db *store) string {
 		}
 		return encodeInteger(n)
 	case "LPOP":
-		if len(args) != 2 {
+		if len(args) != 2 && len(args) != 3 {
 			return encodeError("wrong number of arguments for 'lpop' command")
 		}
-		value, ok, err := db.lpop(args[1])
+		count, hasCount := 1, len(args) == 3
+		if hasCount {
+			n, err := strconv.Atoi(args[2])
+			if err != nil || n < 0 {
+				return encodeError("value is out of range, must be positive")
+			}
+			count = n
+		}
+		items, ok, err := db.lpop(args[1], count)
 		if err != nil {
 			return encodeWrongType(err)
 		}
 		if !ok {
+			if hasCount {
+				return nullArray
+			}
 			return nullBulkString
 		}
-		return encodeBulkString(value)
+		if hasCount {
+			return encodeArray(items)
+		}
+		return encodeBulkString(items[0])
 	case "LLEN":
 		if len(args) != 2 {
 			return encodeError("wrong number of arguments for 'llen' command")

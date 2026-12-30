@@ -85,27 +85,28 @@ func (s *store) lpush(key string, values ...string) (int, error) {
 	return len(e.list), nil
 }
 
-func (s *store) lpop(key string) (string, bool, error) {
+func (s *store) lpop(key string, count int) ([]string, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	e, ok := s.lookup(key)
 	if !ok {
-		return "", false, nil
+		return nil, false, nil
 	}
 	if !e.isList() {
-		return "", false, errWrongType
+		return nil, false, errWrongType
 	}
 
-	value := e.list[0]
-	if len(e.list) == 1 {
+	count = min(count, len(e.list))
+	popped := slices.Clone(e.list[:count])
+	if count == len(e.list) {
 		delete(s.data, key)
-		return value, true, nil
+		return popped, true, nil
 	}
-	e.list[0] = ""
-	e.list = e.list[1:]
+	clear(e.list[:count])
+	e.list = e.list[count:]
 	s.data[key] = e
-	return value, true, nil
+	return popped, true, nil
 }
 
 func (s *store) llen(key string) (int, error) {
