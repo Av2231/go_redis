@@ -104,9 +104,14 @@ func (id streamID) String() string {
 	return fmt.Sprintf("%d-%d", id.ms, id.seq)
 }
 
+type streamPosition struct {
+	id     streamID
+	latest bool
+}
+
 type xreadOptions struct {
 	keys    []string
-	after   []streamID
+	from    []streamPosition
 	block   bool
 	timeout time.Duration
 }
@@ -135,11 +140,15 @@ func parseXReadOptions(args []string) (xreadOptions, error) {
 	}
 	opts.keys = streams[:len(streams)/2]
 	for _, s := range streams[len(streams)/2:] {
+		if s == "$" {
+			opts.from = append(opts.from, streamPosition{latest: true})
+			continue
+		}
 		id, err := parseStreamID(s, 0)
 		if err != nil {
 			return opts, err
 		}
-		opts.after = append(opts.after, id)
+		opts.from = append(opts.from, streamPosition{id: id})
 	}
 	return opts, nil
 }

@@ -32,6 +32,13 @@ func (e entry) expired() bool {
 	return !e.expiresAt.IsZero() && !time.Now().Before(e.expiresAt)
 }
 
+func (e entry) lastStreamID() streamID {
+	if len(e.stream) == 0 {
+		return streamID{}
+	}
+	return e.stream[len(e.stream)-1].id
+}
+
 type store struct {
 	mu            sync.Mutex
 	data          map[string]entry
@@ -247,11 +254,7 @@ func (s *store) xadd(key string, spec streamIDSpec, fields []string) (streamID, 
 	if ok && e.kind != kindStream {
 		return streamID{}, errWrongType
 	}
-	var last streamID
-	if n := len(e.stream); n > 0 {
-		last = e.stream[n-1].id
-	}
-	id, err := spec.next(last)
+	id, err := spec.next(e.lastStreamID())
 	if err != nil {
 		return streamID{}, err
 	}
@@ -291,16 +294,17 @@ func (s *store) xrange(key string, start, end streamID) ([]streamEntry, error) {
 	return slices.Clone(e.stream[from:to]), nil
 }
 
-func (s *store) xread(keys []string, after []streamID) ([]streamResult, error) {
+func (s *store) xread(keys []string, from []streamPosition) ([]streamResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.readStreams(keys, after)
+	return s.readStreams(keys, s.resolvePositions(keys, from))
 }
 
-func (s *store) xreadBlock(ctx context.Context, keys []string, after []streamID) ([]streamResult, error) {
+func (s *store) xreadBlock(ctx context.Context, keys []string, from []streamPosition) ([]streamResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	after := s.resolvePositions(keys, from)
 	for {
 		results, err := s.readStreams(keys, after)
 		if err != nil || len(results) > 0 || ctx.Err() != nil {
@@ -308,6 +312,18 @@ func (s *store) xreadBlock(ctx context.Context, keys []string, after []streamID)
 		}
 		s.waitForEntries(ctx, keys)
 	}
+}
+
+func (s *store) resolvePositions(keys []string, from []streamPosition) []streamID {
+	after := make([]streamID, len(keys))
+	for i, key := range keys {
+		after[i] = from[i].id
+		if from[i].latest {
+			e, _ := s.lookup(key)
+			after[i] = e.lastStreamID()
+		}
+	}
+	return after
 }
 
 func (s *store) waitForEntries(ctx context.Context, keys []string) {

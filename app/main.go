@@ -246,9 +246,9 @@ func handleCommand(ctx context.Context, args []string, db *store) string {
 		}
 		var results []streamResult
 		if opts.block {
-			results, err = db.xreadBlock(ctx, opts.keys, opts.after)
+			results, err = db.xreadBlock(ctx, opts.keys, opts.from)
 		} else {
-			results, err = db.xread(opts.keys, opts.after)
+			results, err = db.xread(opts.keys, opts.from)
 		}
 		if err != nil {
 			return encodeStoreError(err)
