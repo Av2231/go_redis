@@ -99,3 +99,14 @@ func encodeArray(items []string) string {
 	}
 	return b.String()
 }
+
+func encodeStreamEntries(entries []streamEntry) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "*%d\r\n", len(entries))
+	for _, e := range entries {
+		b.WriteString("*2\r\n")
+		b.WriteString(encodeBulkString(e.id.String()))
+		b.WriteString(encodeArray(e.fields))
+	}
+	return b.String()
+}

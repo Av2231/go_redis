@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sort"
 	"sync"
 	"time"
 )
@@ -256,6 +257,30 @@ func (s *store) xadd(key string, spec streamIDSpec, fields []string) (streamID, 
 	e.stream = append(e.stream, streamEntry{id: id, fields: fields})
 	s.data[key] = e
 	return id, nil
+}
+
+func (s *store) xrange(key string, start, end streamID) ([]streamEntry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	e, ok := s.lookup(key)
+	if !ok {
+		return nil, nil
+	}
+	if e.kind != kindStream {
+		return nil, errWrongType
+	}
+
+	from := sort.Search(len(e.stream), func(i int) bool {
+		return e.stream[i].id.compare(start) >= 0
+	})
+	to := sort.Search(len(e.stream), func(i int) bool {
+		return e.stream[i].id.compare(end) > 0
+	})
+	if from >= to {
+		return nil, nil
+	}
+	return slices.Clone(e.stream[from:to]), nil
 }
 
 func (s *store) lookup(key string) (entry, bool) {
