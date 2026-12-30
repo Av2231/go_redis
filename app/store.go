@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"sync"
@@ -24,12 +25,16 @@ func (e entry) expired() bool {
 }
 
 type store struct {
-	mu   sync.Mutex
-	data map[string]entry
+	mu      sync.Mutex
+	data    map[string]entry
+	waiters map[string][]chan string
 }
 
 func newStore() *store {
-	return &store{data: make(map[string]entry)}
+	return &store{
+		data:    make(map[string]entry),
+		waiters: make(map[string][]chan string),
+	}
 }
 
 func (s *store) set(key, value string, ttl time.Duration) {
@@ -67,6 +72,7 @@ func (s *store) rpush(key string, values ...string) (int, error) {
 	}
 	e.list = append(e.list, values...)
 	s.data[key] = e
+	s.serveWaiters(key)
 	return len(e.list), nil
 }
 
@@ -82,6 +88,7 @@ func (s *store) lpush(key string, values ...string) (int, error) {
 	slices.Reverse(items)
 	e.list = append(items, e.list...)
 	s.data[key] = e
+	s.serveWaiters(key)
 	return len(e.list), nil
 }
 
@@ -97,16 +104,75 @@ func (s *store) lpop(key string, count int) ([]string, bool, error) {
 		return nil, false, errWrongType
 	}
 
+	return s.popFront(key, e, count), true, nil
+}
+
+func (s *store) blpop(ctx context.Context, key string) (string, bool, error) {
+	s.mu.Lock()
+	e, ok := s.lookup(key)
+	if ok {
+		defer s.mu.Unlock()
+		if !e.isList() {
+			return "", false, errWrongType
+		}
+		return s.popFront(key, e, 1)[0], true, nil
+	}
+	w := make(chan string, 1)
+	s.waiters[key] = append(s.waiters[key], w)
+	s.mu.Unlock()
+
+	select {
+	case value := <-w:
+		return value, true, nil
+	case <-ctx.Done():
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case value := <-w:
+		return value, true, nil
+	default:
+		s.removeWaiter(key, w)
+		return "", false, nil
+	}
+}
+
+func (s *store) serveWaiters(key string) {
+	for len(s.waiters[key]) > 0 {
+		e, ok := s.lookup(key)
+		if !ok {
+			return
+		}
+		w := s.waiters[key][0]
+		s.removeWaiter(key, w)
+		w <- s.popFront(key, e, 1)[0]
+	}
+}
+
+func (s *store) removeWaiter(key string, w chan string) {
+	waiters := s.waiters[key]
+	if i := slices.Index(waiters, w); i >= 0 {
+		waiters = slices.Delete(waiters, i, i+1)
+	}
+	if len(waiters) == 0 {
+		delete(s.waiters, key)
+		return
+	}
+	s.waiters[key] = waiters
+}
+
+func (s *store) popFront(key string, e entry, count int) []string {
 	count = min(count, len(e.list))
 	popped := slices.Clone(e.list[:count])
 	if count == len(e.list) {
 		delete(s.data, key)
-		return popped, true, nil
+		return popped
 	}
 	clear(e.list[:count])
 	e.list = e.list[count:]
 	s.data[key] = e
-	return popped, true, nil
+	return popped
 }
 
 func (s *store) llen(key string) (int, error) {

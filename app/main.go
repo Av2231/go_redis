@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -36,25 +37,44 @@ func main() {
 func handleConn(conn net.Conn, db *store) {
 	defer conn.Close()
 
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+
+	commands := make(chan []string)
+	go readCommands(ctx, cancel, conn, commands)
+
+	for args := range commands {
+		if _, err := io.WriteString(conn, handleCommand(ctx, args, db)); err != nil {
+			return
+		}
+	}
+	if err := context.Cause(ctx); errors.Is(err, errProtocol) {
+		io.WriteString(conn, encodeError(err.Error()))
+	}
+}
+
+func readCommands(ctx context.Context, cancel context.CancelCauseFunc, conn net.Conn, commands chan<- []string) {
+	defer close(commands)
+
 	r := bufio.NewReader(conn)
 	for {
 		args, err := readCommand(r)
 		if err != nil {
-			if errors.Is(err, errProtocol) {
-				io.WriteString(conn, encodeError(err.Error()))
-			}
+			cancel(err)
 			return
 		}
 		if len(args) == 0 {
 			continue
 		}
-		if _, err := io.WriteString(conn, handleCommand(args, db)); err != nil {
+		select {
+		case commands <- args:
+		case <-ctx.Done():
 			return
 		}
 	}
 }
 
-func handleCommand(args []string, db *store) string {
+func handleCommand(ctx context.Context, args []string, db *store) string {
 	switch strings.ToUpper(args[0]) {
 	case "PING":
 		return encodeSimpleString("PONG")
@@ -129,6 +149,27 @@ func handleCommand(args []string, db *store) string {
 			return encodeArray(items)
 		}
 		return encodeBulkString(items[0])
+	case "BLPOP":
+		if len(args) != 3 {
+			return encodeError("wrong number of arguments for 'blpop' command")
+		}
+		timeout, err := parseBlockTimeout(args[2])
+		if err != nil {
+			return encodeError(err.Error())
+		}
+		if timeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, timeout)
+			defer cancel()
+		}
+		value, ok, err := db.blpop(ctx, args[1])
+		if err != nil {
+			return encodeWrongType(err)
+		}
+		if !ok {
+			return nullArray
+		}
+		return encodeArray([]string{args[1], value})
 	case "LLEN":
 		if len(args) != 2 {
 			return encodeError("wrong number of arguments for 'llen' command")
@@ -186,4 +227,18 @@ func parseSetOptions(opts []string) (time.Duration, error) {
 		return 0, errors.New("invalid expire time in 'set' command")
 	}
 	return time.Duration(n) * unit, nil
+}
+
+func parseBlockTimeout(s string) (time.Duration, error) {
+	seconds, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(seconds) {
+		return 0, errors.New("timeout is not a float or out of range")
+	}
+	if seconds < 0 {
+		return 0, errors.New("timeout is negative")
+	}
+	if seconds >= math.MaxInt64/float64(time.Second) {
+		return 0, errors.New("timeout is out of range")
+	}
+	return time.Duration(math.Ceil(seconds * float64(time.Second))), nil
 }
