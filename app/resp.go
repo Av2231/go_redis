@@ -85,3 +85,12 @@ func encodeWrongType(err error) string {
 func encodeInteger(n int) string {
 	return fmt.Sprintf(":%d\r\n", n)
 }
+
+func encodeArray(items []string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "*%d\r\n", len(items))
+	for _, item := range items {
+		b.WriteString(encodeBulkString(item))
+	}
+	return b.String()
+}

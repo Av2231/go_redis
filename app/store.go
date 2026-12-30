@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"slices"
 	"sync"
 	"time"
 )
@@ -67,6 +68,32 @@ func (s *store) rpush(key string, values ...string) (int, error) {
 	e.list = append(e.list, values...)
 	s.data[key] = e
 	return len(e.list), nil
+}
+
+func (s *store) lrange(key string, start, stop int) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	e, ok := s.lookup(key)
+	if !ok {
+		return nil, nil
+	}
+	if !e.isList() {
+		return nil, errWrongType
+	}
+
+	n := len(e.list)
+	if start < 0 {
+		start = max(start+n, 0)
+	}
+	if stop < 0 {
+		stop += n
+	}
+	stop = min(stop, n-1)
+	if start > stop {
+		return nil, nil
+	}
+	return slices.Clone(e.list[start : stop+1]), nil
 }
 
 func (s *store) lookup(key string) (entry, bool) {

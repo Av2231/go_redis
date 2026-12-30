@@ -94,6 +94,23 @@ func handleCommand(args []string, db *store) string {
 			return encodeWrongType(err)
 		}
 		return encodeInteger(n)
+	case "LRANGE":
+		if len(args) != 4 {
+			return encodeError("wrong number of arguments for 'lrange' command")
+		}
+		start, err := strconv.Atoi(args[2])
+		if err != nil {
+			return encodeError("value is not an integer or out of range")
+		}
+		stop, err := strconv.Atoi(args[3])
+		if err != nil {
+			return encodeError("value is not an integer or out of range")
+		}
+		items, err := db.lrange(args[1], start, stop)
+		if err != nil {
+			return encodeWrongType(err)
+		}
+		return encodeArray(items)
 	default:
 		return encodeError(fmt.Sprintf("unknown command %q", args[0]))
 	}
