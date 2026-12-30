@@ -33,15 +33,17 @@ func (e entry) expired() bool {
 }
 
 type store struct {
-	mu      sync.Mutex
-	data    map[string]entry
-	waiters map[string][]chan string
+	mu            sync.Mutex
+	data          map[string]entry
+	listWaiters   map[string][]chan string
+	streamWaiters map[string][]chan struct{}
 }
 
 func newStore() *store {
 	return &store{
-		data:    make(map[string]entry),
-		waiters: make(map[string][]chan string),
+		data:          make(map[string]entry),
+		listWaiters:   make(map[string][]chan string),
+		streamWaiters: make(map[string][]chan struct{}),
 	}
 }
 
@@ -139,7 +141,7 @@ func (s *store) blpop(ctx context.Context, key string) (string, bool, error) {
 		return s.popFront(key, e, 1)[0], true, nil
 	}
 	w := make(chan string, 1)
-	s.waiters[key] = append(s.waiters[key], w)
+	s.listWaiters[key] = append(s.listWaiters[key], w)
 	s.mu.Unlock()
 
 	select {
@@ -154,33 +156,33 @@ func (s *store) blpop(ctx context.Context, key string) (string, bool, error) {
 	case value := <-w:
 		return value, true, nil
 	default:
-		s.removeWaiter(key, w)
+		removeWaiter(s.listWaiters, key, w)
 		return "", false, nil
 	}
 }
 
 func (s *store) serveWaiters(key string) {
-	for len(s.waiters[key]) > 0 {
+	for len(s.listWaiters[key]) > 0 {
 		e, ok := s.lookup(key)
 		if !ok {
 			return
 		}
-		w := s.waiters[key][0]
-		s.removeWaiter(key, w)
+		w := s.listWaiters[key][0]
+		removeWaiter(s.listWaiters, key, w)
 		w <- s.popFront(key, e, 1)[0]
 	}
 }
 
-func (s *store) removeWaiter(key string, w chan string) {
-	waiters := s.waiters[key]
-	if i := slices.Index(waiters, w); i >= 0 {
-		waiters = slices.Delete(waiters, i, i+1)
+func removeWaiter[T any](waiters map[string][]chan T, key string, w chan T) {
+	remaining := waiters[key]
+	if i := slices.Index(remaining, w); i >= 0 {
+		remaining = slices.Delete(remaining, i, i+1)
 	}
-	if len(waiters) == 0 {
-		delete(s.waiters, key)
+	if len(remaining) == 0 {
+		delete(waiters, key)
 		return
 	}
-	s.waiters[key] = waiters
+	waiters[key] = remaining
 }
 
 func (s *store) popFront(key string, e entry, count int) []string {
@@ -256,6 +258,12 @@ func (s *store) xadd(key string, spec streamIDSpec, fields []string) (streamID, 
 	e.kind = kindStream
 	e.stream = append(e.stream, streamEntry{id: id, fields: fields})
 	s.data[key] = e
+	for _, w := range s.streamWaiters[key] {
+		select {
+		case w <- struct{}{}:
+		default:
+		}
+	}
 	return id, nil
 }
 
@@ -286,7 +294,41 @@ func (s *store) xrange(key string, start, end streamID) ([]streamEntry, error) {
 func (s *store) xread(keys []string, after []streamID) ([]streamResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.readStreams(keys, after)
+}
 
+func (s *store) xreadBlock(ctx context.Context, keys []string, after []streamID) ([]streamResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for {
+		results, err := s.readStreams(keys, after)
+		if err != nil || len(results) > 0 || ctx.Err() != nil {
+			return results, err
+		}
+		s.waitForEntries(ctx, keys)
+	}
+}
+
+func (s *store) waitForEntries(ctx context.Context, keys []string) {
+	w := make(chan struct{}, 1)
+	for _, key := range keys {
+		s.streamWaiters[key] = append(s.streamWaiters[key], w)
+	}
+
+	s.mu.Unlock()
+	select {
+	case <-w:
+	case <-ctx.Done():
+	}
+	s.mu.Lock()
+
+	for _, key := range keys {
+		removeWaiter(s.streamWaiters, key, w)
+	}
+}
+
+func (s *store) readStreams(keys []string, after []streamID) ([]streamResult, error) {
 	var results []streamResult
 	for i, key := range keys {
 		e, ok := s.lookup(key)

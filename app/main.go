@@ -235,23 +235,21 @@ func handleCommand(ctx context.Context, args []string, db *store) string {
 		if len(args) < 4 {
 			return encodeError("wrong number of arguments for 'xread' command")
 		}
-		if !strings.EqualFold(args[1], "STREAMS") {
-			return encodeError("syntax error")
+		opts, err := parseXReadOptions(args[1:])
+		if err != nil {
+			return encodeStoreError(err)
 		}
-		streams := args[2:]
-		if len(streams)%2 != 0 {
-			return encodeError("Unbalanced 'xread' list of streams: for each stream key an ID or '$' must be specified.")
+		if opts.timeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, opts.timeout)
+			defer cancel()
 		}
-		keys, ids := streams[:len(streams)/2], streams[len(streams)/2:]
-		after := make([]streamID, len(ids))
-		for i, s := range ids {
-			id, err := parseStreamID(s, 0)
-			if err != nil {
-				return encodeStoreError(err)
-			}
-			after[i] = id
+		var results []streamResult
+		if opts.block {
+			results, err = db.xreadBlock(ctx, opts.keys, opts.after)
+		} else {
+			results, err = db.xread(opts.keys, opts.after)
 		}
-		results, err := db.xread(keys, after)
 		if err != nil {
 			return encodeStoreError(err)
 		}

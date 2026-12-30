@@ -103,3 +103,43 @@ func (id streamID) compare(other streamID) int {
 func (id streamID) String() string {
 	return fmt.Sprintf("%d-%d", id.ms, id.seq)
 }
+
+type xreadOptions struct {
+	keys    []string
+	after   []streamID
+	block   bool
+	timeout time.Duration
+}
+
+func parseXReadOptions(args []string) (xreadOptions, error) {
+	var opts xreadOptions
+	if len(args) >= 2 && strings.EqualFold(args[0], "BLOCK") {
+		ms, err := strconv.ParseInt(args[1], 10, 64)
+		if err != nil || ms > math.MaxInt64/int64(time.Millisecond) {
+			return opts, errors.New("timeout is not an integer or out of range")
+		}
+		if ms < 0 {
+			return opts, errors.New("timeout is negative")
+		}
+		opts.block = true
+		opts.timeout = time.Duration(ms) * time.Millisecond
+		args = args[2:]
+	}
+	if len(args) < 2 || !strings.EqualFold(args[0], "STREAMS") {
+		return opts, errors.New("syntax error")
+	}
+
+	streams := args[1:]
+	if len(streams)%2 != 0 {
+		return opts, errors.New("Unbalanced 'xread' list of streams: for each stream key an ID or '$' must be specified.")
+	}
+	opts.keys = streams[:len(streams)/2]
+	for _, s := range streams[len(streams)/2:] {
+		id, err := parseStreamID(s, 0)
+		if err != nil {
+			return opts, err
+		}
+		opts.after = append(opts.after, id)
+	}
+	return opts, nil
+}
