@@ -64,7 +64,7 @@ func handleCommand(args []string, db *store) string {
 		if len(args) < 3 {
 			return encodeError("wrong number of arguments for 'set' command")
 		}
-		if len(args) > 3 { /
+		if len(args) > 3 {
 			return encodeError("syntax error")
 		}
 		db.set(args[1], args[2])
