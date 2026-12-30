@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
+	"strings"
 )
 
 func main() {
@@ -27,13 +31,34 @@ func main() {
 func handleConn(conn net.Conn) {
 	defer conn.Close()
 
-	buf := make([]byte, 1024)
+	r := bufio.NewReader(conn)
 	for {
-		if _, err := conn.Read(buf); err != nil {
+		args, err := readCommand(r)
+		if err != nil {
+			if errors.Is(err, errProtocol) {
+				io.WriteString(conn, encodeError(err.Error()))
+			}
 			return
 		}
-		if _, err := conn.Write([]byte("+PONG\r\n")); err != nil {
+		if len(args) == 0 {
+			continue
+		}
+		if _, err := io.WriteString(conn, handleCommand(args)); err != nil {
 			return
 		}
+	}
+}
+
+func handleCommand(args []string) string {
+	switch strings.ToUpper(args[0]) {
+	case "PING":
+		return encodeSimpleString("PONG")
+	case "ECHO":
+		if len(args) != 2 {
+			return encodeError("wrong number of arguments for 'echo' command")
+		}
+		return encodeBulkString(args[1])
+	default:
+		return encodeError(fmt.Sprintf("unknown command %q", args[0]))
 	}
 }

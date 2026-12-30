@@ -1,0 +1,77 @@
+package main
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+)
+
+const (
+	maxArrayLen = 1024 * 1024
+	maxBulkLen  = 512 * 1024 * 1024
+)
+
+var errProtocol = errors.New("Protocol error")
+
+func readCommand(r *bufio.Reader) ([]string, error) {
+	n, err := readLength(r, '*', maxArrayLen)
+	if err != nil {
+		return nil, err
+	}
+
+	var args []string
+	for i := 0; i < n; i++ {
+		arg, err := readBulkString(r)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, arg)
+	}
+	return args, nil
+}
+
+func readBulkString(r *bufio.Reader) (string, error) {
+	n, err := readLength(r, '$', maxBulkLen)
+	if err != nil {
+		return "", err
+	}
+
+	buf := make([]byte, n+2)
+	if _, err := io.ReadFull(r, buf); err != nil {
+		return "", err
+	}
+	if string(buf[n:]) != "\r\n" {
+		return "", fmt.Errorf("%w: bulk string not terminated by CRLF", errProtocol)
+	}
+	return string(buf[:n]), nil
+}
+
+func readLength(r *bufio.Reader, prefix byte, max int) (int, error) {
+	line, err := r.ReadString('\n')
+	if err != nil {
+		return 0, err
+	}
+	if line[0] != prefix || !strings.HasSuffix(line, "\r\n") {
+		return 0, fmt.Errorf("%w: expected '%c'", errProtocol, prefix)
+	}
+	n, err := strconv.Atoi(line[1 : len(line)-2])
+	if err != nil || n < 0 || n > max {
+		return 0, fmt.Errorf("%w: invalid length", errProtocol)
+	}
+	return n, nil
+}
+
+func encodeSimpleString(s string) string {
+	return "+" + s + "\r\n"
+}
+
+func encodeBulkString(s string) string {
+	return fmt.Sprintf("$%d\r\n%s\r\n", len(s), s)
+}
+
+func encodeError(msg string) string {
+	return "-ERR " + msg + "\r\n"
+}
