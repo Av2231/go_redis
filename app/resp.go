@@ -16,6 +16,8 @@ const (
 
 var errProtocol = errors.New("Protocol error")
 
+const nullBulkString = "$-1\r\n"
+
 func readCommand(r *bufio.Reader) ([]string, error) {
 	n, err := readLength(r, '*', maxArrayLen)
 	if err != nil {
